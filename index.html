@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>15パズル</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-slate-100 flex flex-col items-center justify-center p-4 font-sans text-slate-800">
+  <div class="max-w-md w-full bg-white rounded-2xl shadow-xl overflow-hidden p-6">
+    
+    <!-- ヘッダー -->
+    <div class="text-center mb-8">
+      <h1 class="text-3xl font-bold text-indigo-600 mb-2">15パズル</h1>
+      <p class="text-slate-500 text-sm">タイルをスライドさせて1〜15の順に並べよう</p>
+    </div>
+
+    <!-- ステータスバー -->
+    <div class="flex justify-between items-center bg-slate-50 rounded-xl p-4 mb-6 shadow-inner">
+      <div class="flex items-center space-x-2">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-indigo-500"><polyline points="5 9 2 12 5 15"></polyline><polyline points="9 5 12 2 15 5"></polyline><polyline points="19 9 22 12 19 15"></polyline><polyline points="9 19 12 22 15 19"></polyline><line x1="2" y1="12" x2="22" y2="12"></line><line x1="12" y1="2" x2="12" y2="22"></line></svg>
+        <span class="font-semibold"><span id="moves-count">0</span> 手</span>
+      </div>
+      <div class="flex items-center space-x-2">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-emerald-500"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+        <span class="font-semibold" id="time-count">00:00</span>
+      </div>
+    </div>
+
+    <!-- パズルボード領域 -->
+    <div class="relative aspect-square bg-slate-800 rounded-xl p-3 mb-6 shadow-inner">
+      <!-- タイルが並ぶグリッド -->
+      <div id="board" class="grid grid-cols-4 grid-rows-4 gap-3 w-full h-full">
+        <!-- JSでタイルを生成します -->
+      </div>
+
+      <!-- クリア時のオーバーレイ -->
+      <div id="overlay" class="hidden opacity-0 absolute inset-0 bg-white/80 backdrop-blur-sm rounded-xl flex flex-col items-center justify-center z-10 transition-opacity duration-500">
+        <div class="bg-indigo-500 text-white p-4 rounded-full mb-4 shadow-lg shadow-indigo-500/40">
+          <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>
+        </div>
+        <h2 class="text-2xl font-bold text-slate-800 mb-2">クリア！</h2>
+        <p class="text-slate-600 font-medium">
+          タイム: <span id="final-time">00:00</span> / 手数: <span id="final-moves">0</span>手
+        </p>
+      </div>
+    </div>
+
+    <!-- コントロール -->
+    <button id="reset-btn" class="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-lg flex items-center justify-center space-x-2 transition-colors active:scale-[0.98] shadow-md shadow-indigo-600/20">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
+      <span>最初からやり直す</span>
+    </button>
+
+  </div>
+
+  <script>
+    const GRID_SIZE = 4;
+    const TOTAL_TILES = GRID_SIZE * GRID_SIZE;
+    
+    // 状態管理
+    let board = [];
+    let isWon = false;
+    let moves = 0;
+    let time = 0;
+    let isPlaying = false;
+    let timerInterval = null;
+
+    // DOM要素
+    const boardEl = document.getElementById('board');
+    const overlayEl = document.getElementById('overlay');
+    const movesCountEl = document.getElementById('moves-count');
+    const timeCountEl = document.getElementById('time-count');
+    const resetBtn = document.getElementById('reset-btn');
+    const finalTimeEl = document.getElementById('final-time');
+    const finalMovesEl = document.getElementById('final-moves');
+
+    // 正解の配列を生成 [1, 2, 3, ..., 15, 0]
+    const getSolvedBoard = () => {
+      const b = Array.from({ length: TOTAL_TILES - 1 }, (_, i) => i + 1);
+      b.push(0);
+      return b;
+    };
+
+    // 指定したインデックスの隣接するマスのインデックスを取得
+    const getNeighbors = (index) => {
+      const row = Math.floor(index / GRID_SIZE);
+      const col = index % GRID_SIZE;
+      const neighbors = [];
+
+      if (row > 0) neighbors.push(index - GRID_SIZE); // 上
+      if (row < GRID_SIZE - 1) neighbors.push(index + GRID_SIZE); // 下
+      if (col > 0) neighbors.push(index - 1); // 左
+      if (col < GRID_SIZE - 1) neighbors.push(index + 1); // 右
+
+      return neighbors;
+    };
+
+    // 盤面をシャッフルする
+    const shuffleBoard = () => {
+      let b = getSolvedBoard();
+      let emptyIndex = TOTAL_TILES - 1;
+
+      // 150回ランダムに動かしてシャッフル
+      for (let i = 0; i < 150; i++) {
+        const neighbors = getNeighbors(emptyIndex);
+        const randomNeighbor = neighbors[Math.floor(Math.random() * neighbors.length)];
+        // スワップ
+        [b[emptyIndex], b[randomNeighbor]] = [b[randomNeighbor], b[emptyIndex]];
+        emptyIndex = randomNeighbor;
+      }
+      return b;
+    };
+
+    // 時間のフォーマット (MM:SS)
+    const formatTime = (seconds) => {
+      const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+      const s = (seconds % 60).toString().padStart(2, '0');
+      return `${m}:${s}`;
+    };
+
+    // ステータス表示の更新
+    const updateStatus = () => {
+      movesCountEl.textContent = moves;
+      timeCountEl.textContent = formatTime(time);
+    };
+
+    // ブロックの色と立体感を決定するクラスを返す
+    const getBlockClasses = (num, correct) => {
+      const colorSets = [
+        'bg-red-500 border-red-700 text-white',      // 1行目
+        'bg-blue-500 border-blue-700 text-white',     // 2行目
+        'bg-green-500 border-green-700 text-white',   // 3行目
+        'bg-yellow-400 border-yellow-600 text-slate-900' // 4行目
+      ];
+      const rowIndex = Math.floor((num - 1) / 4);
+      const baseColor = colorSets[rowIndex];
+      
+      return `${baseColor} ${correct ? 'ring-4 ring-white/70 ring-inset brightness-110' : ''}`;
+    };
+
+    // 盤面の描画
+    const renderBoard = () => {
+      boardEl.innerHTML = ''; // 一度クリア
+
+      board.forEach((tileNumber, index) => {
+        const isEmpty = tileNumber === 0;
+        const isCorrect = tileNumber === index + 1;
+
+        const btn = document.createElement('button');
+        
+        // 共通クラス
+        let btnClasses = 'relative flex items-center justify-center text-3xl font-black rounded-lg transition-all duration-100 ease-in-out ';
+
+        if (isEmpty) {
+          btnClasses += 'opacity-0 cursor-default';
+          btn.disabled = true;
+        } else {
+          btnClasses += `shadow-lg border-b-[6px] active:border-b-0 active:translate-y-[6px] cursor-pointer ${getBlockClasses(tileNumber, isCorrect)}`;
+          btn.disabled = isWon;
+          btn.textContent = tileNumber;
+          btn.onclick = () => handleTileClick(index);
+        }
+
+        btn.className = btnClasses;
+        boardEl.appendChild(btn);
+      });
+
+      // クリア時のオーバーレイ制御
+      if (isWon) {
+        overlayEl.classList.remove('hidden');
+        // Tailwindのtransitionを効かせるため、少し遅らせてopacityを変更
+        setTimeout(() => {
+          overlayEl.classList.remove('opacity-0');
+          overlayEl.classList.add('opacity-100');
+        }, 10);
+        finalTimeEl.textContent = formatTime(time);
+        finalMovesEl.textContent = moves;
+      } else {
+        overlayEl.classList.add('hidden', 'opacity-0');
+        overlayEl.classList.remove('opacity-100');
+      }
+    };
+
+    // クリア判定
+    const checkWin = () => {
+      const solved = getSolvedBoard();
+      return board.every((val, index) => val === solved[index]);
+    };
+
+    // タイルクリック処理
+    const handleTileClick = (index) => {
+      if (!isPlaying || isWon) return;
+
+      const emptyIndex = board.indexOf(0);
+      const neighbors = getNeighbors(emptyIndex);
+
+      if (neighbors.includes(index)) {
+        // スワップ
+        [board[index], board[emptyIndex]] = [board[emptyIndex], board[index]];
+        moves++;
+        updateStatus();
+
+        if (checkWin()) {
+          isWon = true;
+          isPlaying = false;
+          clearInterval(timerInterval);
+        }
+        
+        renderBoard();
+      }
+    };
+
+    // タイマー開始
+    const startTimer = () => {
+      if (timerInterval) clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        time++;
+        updateStatus();
+      }, 1000);
+    };
+
+    // ゲーム初期化
+    const startNewGame = () => {
+      board = shuffleBoard();
+      moves = 0;
+      time = 0;
+      isWon = false;
+      isPlaying = true;
+      
+      updateStatus();
+      renderBoard();
+      startTimer();
+    };
+
+    // リセットボタンのイベントリスナー
+    resetBtn.addEventListener('click', startNewGame);
+
+    // 初回起動
+    startNewGame();
+  </script>
+</body>
+</html>
